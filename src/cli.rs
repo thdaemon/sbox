@@ -13,9 +13,10 @@
 //!
 //!     sbox run demo -- sh -c 'echo hi'
 
-use crate::config::{Bind, BindMode, Config, Hostname, PkiMode};
+use crate::config::PkiMode;
 use crate::name::Name;
 use clap::{Args, Parser, Subcommand};
+use toml::{Table, Value};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -48,7 +49,7 @@ See sbox(1) for details.",
 pub(crate) struct Cli {
     /// Print the resolved settings and extra diagnostics
     #[arg(short, long, global = true)]
-    verbose: bool,
+    pub verbose: bool,
     #[command(subcommand)]
     action: Cmd,
 }
@@ -247,123 +248,136 @@ impl Cli {
     pub fn action(&self) -> &Cmd {
         &self.action
     }
+}
 
-    fn run_args(&self) -> Option<&RunArgs> {
-        match &self.action {
-            Cmd::Run(args) => Some(args),
-            _ => None,
-        }
-    }
+impl RunArgs {
+    /// This invocation's sandbox settings as the last configuration layer.
+    /// Only the keys it actually sets appear, so every other setting keeps the
+    /// value the files gave it.
+    pub fn sandbox_layer(&self) -> Value {
+        let mut layer = Table::new();
 
-    /// The command named on the command line, if any. It is the last layer
-    /// over the default the configuration names.
-    fn command(&self) -> Option<Vec<String>> {
-        let argv = match &self.action {
-            Cmd::Run(args) => args.command.clone(),
-            Cmd::Attach(args) => args.command.clone(),
-            Cmd::Stop { .. } | Cmd::Status { .. } | Cmd::List => return None,
-        };
-        Some(argv).filter(|argv| !argv.is_empty())
-    }
-
-    /// Overlay the command line on the sandbox settings: flags win over the
-    /// files, list-valued flags append. The caller checks the result.
-    pub fn apply(&self, config: &mut Config) {
-        config.base.verbose = self.verbose;
-
-        if let Some(args) = self.run_args() {
-            config.keep = args.keep;
-            config.no_attach = args.no_attach;
-
-            if let Some(dir) = &args.sandbox_dir {
-                config.sandbox.dir = dir.clone();
-            }
-
-            if args.real_hostname {
-                config.sandbox.hostname = Hostname::Real;
-            } else if let Some(hostname) = &args.hostname {
-                config.sandbox.hostname = Hostname::Named(hostname.clone());
-            }
-
-            if args.fakeroot {
-                config.sandbox.fakeroot = true;
-            }
-
-            if args.nested {
-                config.sandbox.nested = true;
-            }
-
-            let shares = &mut config.sandbox.shares;
-            if args.no_x11 {
-                shares.x11 = false;
-            }
-            if args.no_wayland {
-                shares.wayland = false;
-            }
-            if args.no_dri {
-                shares.dri = false;
-            }
-            if args.no_audio {
-                shares.audio = false;
-            }
-            if args.no_bind_resolv_conf {
-                shares.resolv_conf = false;
-            }
-            if let Some(pki) = args.pki {
-                shares.pki = pki;
-            }
-
-            let gui_off = args.no_gui_workarounds;
-            let gui = &mut config.sandbox.gui;
-            if gui_off || args.no_gtk_config {
-                gui.gtk_config = false;
-            }
-            if gui_off || args.no_icons {
-                gui.icons = false;
-            }
-            if gui_off || args.no_fonts {
-                gui.fonts = false;
-            }
-            if gui_off || args.no_fontconfig {
-                gui.fontconfig = false;
-            }
-            if gui_off || args.no_ibus {
-                gui.ibus = false;
-            }
-
-            let dbus = &mut config.sandbox.dbus;
-            if args.share_raw_dbus {
-                dbus.raw = true;
-            }
-            if args.debug_dbus {
-                dbus.debug = true;
-            }
-            if args.no_default_dbus_rules {
-                dbus.no_default_rules = true;
-            }
-            dbus.session.extend(args.dbus_session_rule.iter().cloned());
-            dbus.system.extend(args.dbus_system_rule.iter().cloned());
-
-            for source in &args.share {
-                config.sandbox.binds.push(share(source, BindMode::Rw));
-            }
-            for source in &args.ro_share {
-                config.sandbox.binds.push(share(source, BindMode::Ro));
-            }
+        if let Some(dir) = &self.sandbox_dir {
+            layer.insert("dir".into(), dir.as_str().into());
         }
 
-        if let Some(argv) = self.command() {
-            config.sandbox.command = argv;
+        if self.real_hostname {
+            layer.insert("hostname".into(), true.into());
+        } else if let Some(hostname) = &self.hostname {
+            layer.insert("hostname".into(), hostname.as_str().into());
         }
+
+        if self.fakeroot {
+            layer.insert("fakeroot".into(), true.into());
+        }
+        if self.nested {
+            layer.insert("nested".into(), true.into());
+        }
+
+        let mut shares = Table::new();
+        if self.no_x11 {
+            shares.insert("x11".into(), false.into());
+        }
+        if self.no_wayland {
+            shares.insert("wayland".into(), false.into());
+        }
+        if self.no_dri {
+            shares.insert("dri".into(), false.into());
+        }
+        if self.no_audio {
+            shares.insert("audio".into(), false.into());
+        }
+        if self.no_bind_resolv_conf {
+            shares.insert("resolv_conf".into(), false.into());
+        }
+        if let Some(pki) = self.pki {
+            shares.insert("pki".into(), pki.as_str().into());
+        }
+        if !shares.is_empty() {
+            layer.insert("shares".into(), Value::Table(shares));
+        }
+
+        let gui_off = self.no_gui_workarounds;
+        let mut gui = Table::new();
+        if gui_off || self.no_gtk_config {
+            gui.insert("gtk_config".into(), false.into());
+        }
+        if gui_off || self.no_icons {
+            gui.insert("icons".into(), false.into());
+        }
+        if gui_off || self.no_fonts {
+            gui.insert("fonts".into(), false.into());
+        }
+        if gui_off || self.no_fontconfig {
+            gui.insert("fontconfig".into(), false.into());
+        }
+        if gui_off || self.no_ibus {
+            gui.insert("ibus".into(), false.into());
+        }
+        if !gui.is_empty() {
+            layer.insert("gui".into(), Value::Table(gui));
+        }
+
+        let mut dbus = Table::new();
+        if self.share_raw_dbus {
+            dbus.insert("raw".into(), true.into());
+        }
+        if self.debug_dbus {
+            dbus.insert("debug".into(), true.into());
+        }
+        if self.no_default_dbus_rules {
+            dbus.insert("no_default_rules".into(), true.into());
+        }
+        if !self.dbus_session_rule.is_empty() {
+            dbus.insert("session".into(), self.dbus_session_rule.clone().into());
+        }
+        if !self.dbus_system_rule.is_empty() {
+            dbus.insert("system".into(), self.dbus_system_rule.clone().into());
+        }
+        if !dbus.is_empty() {
+            layer.insert("dbus".into(), Value::Table(dbus));
+        }
+
+        let mut binds = Vec::new();
+        for source in &self.share {
+            binds.push(bind(source, "rw"));
+        }
+        for source in &self.ro_share {
+            binds.push(bind(source, "ro"));
+        }
+        if !binds.is_empty() {
+            layer.insert("bind".into(), binds.into());
+        }
+
+        if !self.command.is_empty() {
+            layer.insert("command".into(), self.command.to_vec().into());
+        }
+
+        Value::Table(layer)
     }
 }
 
-fn share(source: &str, mode: BindMode) -> Bind {
-    Bind {
-        source: source.to_string(),
-        dest: None,
-        mode,
+impl AttachArgs {
+    /// The command this invocation names as the last configuration layer.
+    /// Only `command` appears, so the files keep every other setting.
+    pub fn command_layer(&self) -> Value {
+        let mut layer = Table::new();
+
+        if !self.command.is_empty() {
+            layer.insert("command".into(), self.command.to_vec().into());
+        }
+
+        Value::Table(layer)
     }
+}
+
+/// One [[bind]] entry: the source and the mode. The destination defaults to the
+/// source, so the layer leaves it out.
+fn bind(source: &str, mode: &str) -> Value {
+    let mut table = Table::new();
+    table.insert("source".into(), source.into());
+    table.insert("mode".into(), mode.into());
+    Value::Table(table)
 }
 
 fn parse_name(name: &str) -> Result<Name, String> {
@@ -392,41 +406,49 @@ mod tests {
         }
     }
 
+    /// The command the command line gave, whichever command it is.
+    fn command(cli: &Cli) -> Option<Vec<String>> {
+        let argv = match &cli.action {
+            Cmd::Run(args) => args.command.clone(),
+            Cmd::Attach(args) => args.command.clone(),
+            Cmd::Stop { .. } | Cmd::Status { .. } | Cmd::List => return None,
+        };
+        Some(argv).filter(|argv| !argv.is_empty())
+    }
+
     #[test]
     fn run_takes_the_command_verbatim() {
         let cli = cli(&["run", "demo", "sh", "-c", "echo hi"]);
         assert_eq!(named(&cli).as_str(), "demo");
-        assert_eq!(cli.command().unwrap(), ["sh", "-c", "echo hi"]);
+        assert_eq!(command(&cli).unwrap(), ["sh", "-c", "echo hi"]);
     }
 
     #[test]
     fn double_dash_is_dropped() {
         assert_eq!(
-            cli(&["run", "demo", "--", "sh", "-c", "echo hi"])
-                .command()
-                .unwrap(),
+            command(&cli(&["run", "demo", "--", "sh", "-c", "echo hi"])).unwrap(),
             ["sh", "-c", "echo hi"]
         );
-        assert!(cli(&["run", "demo"]).command().is_none());
+        assert!(command(&cli(&["run", "demo"])).is_none());
     }
 
     #[test]
     fn options_come_before_the_command() {
         let cli = cli(&["run", "-x", "-s", "/data", "--ro-share", "/srv", "demo"]);
         assert_eq!(named(&cli).as_str(), "demo");
-        assert!(cli.command().is_none());
+        assert!(command(&cli).is_none());
     }
 
     #[test]
     fn a_command_may_start_with_a_dash_after_the_separator() {
-        assert_eq!(cli(&["run", "demo", "--", "-x"]).command().unwrap(), ["-x"]);
+        assert_eq!(command(&cli(&["run", "demo", "--", "-x"])).unwrap(), ["-x"]);
     }
 
     #[test]
     fn attach_takes_only_the_command() {
         let cli = cli(&["attach", "demo", "--", "sh", "-c", "echo hi"]);
         assert_eq!(named(&cli).as_str(), "demo");
-        assert_eq!(cli.command().unwrap(), ["sh", "-c", "echo hi"]);
+        assert_eq!(command(&cli).unwrap(), ["sh", "-c", "echo hi"]);
     }
 
     #[test]
@@ -494,18 +516,27 @@ mod tests {
 }
 
 #[cfg(test)]
-mod apply_tests {
-    use super::Cli;
+mod layer_tests {
+    use super::{Cli, Cmd};
     use crate::config::{BindMode, Config, Hostname};
     use clap::Parser;
 
     fn applied(tag: &str, args: &[&str]) -> Config {
         let base = std::env::temp_dir().join(format!("sbox-apply-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        let mut config = Config::under(&base);
         let cli = Cli::try_parse_from(std::iter::once("sbox").chain(args.iter().copied()))
             .expect("parse");
-        cli.apply(&mut config);
+        let layer = match cli.action() {
+            Cmd::Run(args) => args.sandbox_layer(),
+            Cmd::Attach(args) => args.command_layer(),
+            other => panic!("the test command names a sandbox: {other:?}"),
+        };
+        let mut config = Config::under_with(&base, layer);
+        config.base.verbose = cli.verbose;
+        if let Cmd::Run(args) = cli.action() {
+            config.keep = args.keep;
+            config.no_attach = args.no_attach;
+        }
         config
     }
 

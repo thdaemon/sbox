@@ -8,19 +8,19 @@
 //! sandbox.d/<name>.toml describe the sandboxes themselves.
 //!
 //! A BaseConfig is built from the XDG directories and config.toml and names no
-//! sandbox. BaseConfig::load_sandbox merges the sandbox files as TOML values,
-//! deserializes the result once, and consumes the base: the Config it returns
-//! carries the name and the settings, so a sandbox configuration cannot exist
-//! without one. The caller then applies the command line. Defaults that depend
-//! on the invocation -- the derived hostname, the sandbox directory, the
-//! built-in dbus rules -- belong to the layer that uses them.
+//! sandbox. BaseConfig::load_sandbox merges the sandbox files and the caller's
+//! last layer (the command line) as TOML values, deserializes the result once,
+//! and consumes the base: the Config it returns carries the name and the
+//! settings, so a sandbox configuration cannot exist without one. Defaults
+//! that depend on the invocation -- the derived hostname, the sandbox
+//! directory, the built-in dbus rules -- belong to the layer that uses them.
 
 mod dirs;
 mod load;
 mod model;
 
 pub(crate) use dirs::{CONTROL_SOCKET, SandboxPaths, XdgDirs};
-pub(crate) use model::{Bind, BindMode, EnvValue, Hostname, PkiMode};
+pub(crate) use model::{BindMode, EnvValue, Hostname, PkiMode};
 
 use crate::config::model::MainConfig;
 use crate::name::Name;
@@ -63,13 +63,14 @@ impl BaseConfig {
         })
     }
 
-    /// Merge global.toml and sandbox.d/<name>.toml at the TOML value level,
-    /// deserialize the result once, and consume the base into this
-    /// invocation's configuration.
-    pub fn load_sandbox(self, name: Name) -> Result<Config> {
+    /// Merge global.toml, sandbox.d/<name>.toml and the caller's last layer
+    /// (the command line) at the TOML value level, deserialize the result once,
+    /// and consume the base into this invocation's configuration.
+    pub fn load_sandbox(self, name: Name, layer: toml::Value) -> Result<Config> {
         let sandbox = ConfigLoader::new(SANDBOX_CONFIG_APPEND)
             .layer(&self.dirs.global_config_file())?
             .layer(&self.dirs.sandbox_config_file(name.as_str()))?
+            .overlay(layer)
             .finish()
             .with_context(|| format!("loading the configuration for '{name}'"))?;
 
@@ -197,12 +198,18 @@ impl Config {
 #[cfg(test)]
 impl Config {
     /// A configuration over a throwaway home, for tests that do not need a
-    /// config.toml.
+    /// config.toml or an extra layer.
     pub fn under(home: impl Into<PathBuf>) -> Config {
+        Config::under_with(home, toml::Table::new().into())
+    }
+
+    /// The same, with one more layer merged over the files, for tests that
+    /// exercise a configuration source such as the command line.
+    pub fn under_with(home: impl Into<PathBuf>, layer: toml::Value) -> Config {
         let name = Name::parse("test").expect("a valid test name");
 
         BaseConfig::at(XdgDirs::under(home))
-            .and_then(|base| base.load_sandbox(name))
+            .and_then(|base| base.load_sandbox(name, layer))
             .expect("a fresh home holds no configuration")
     }
 }
@@ -236,16 +243,20 @@ mod tests {
             write(&dirs, relative, text);
         }
         let cli = cli(args);
-        let name = match cli.action() {
-            Cmd::Run(args) => args.name.clone(),
-            Cmd::Attach(args) => args.name.clone(),
+        let (name, layer) = match cli.action() {
+            Cmd::Run(args) => (args.name.clone(), args.sandbox_layer()),
+            Cmd::Attach(args) => (args.name.clone(), args.command_layer()),
             other => panic!("the test command names a sandbox: {other:?}"),
         };
         let mut config = BaseConfig::at(dirs)
             .expect("load")
-            .load_sandbox(name)
+            .load_sandbox(name, layer)
             .expect("load sandbox");
-        cli.apply(&mut config);
+        config.base.verbose = cli.verbose;
+        if let Cmd::Run(args) = cli.action() {
+            config.keep = args.keep;
+            config.no_attach = args.no_attach;
+        }
         config
     }
 
@@ -494,7 +505,7 @@ mod tests {
         write(&dirs, "sandbox.d/work.toml", "x11 = true\n");
         let base = BaseConfig::at(dirs).expect("load");
         let name = crate::name::Name::parse("work").expect("name");
-        assert!(base.load_sandbox(name).is_err());
+        assert!(base.load_sandbox(name, toml::Table::new().into()).is_err());
     }
 
     #[test]

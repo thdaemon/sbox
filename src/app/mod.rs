@@ -72,7 +72,8 @@ impl App {
     /// reads. This is the only place that knows the order the configuration is
     /// assembled in.
     pub fn new(cli: Cli) -> Result<App> {
-        let base = BaseConfig::load()?;
+        let mut base = BaseConfig::load()?;
+        base.verbose = cli.verbose;
 
         Ok(match cli.action() {
             Cmd::List => App::List(List { base }),
@@ -85,11 +86,16 @@ impl App {
                 name: name.clone(),
                 json: *json,
             }),
-            Cmd::Run(args) => App::Run(Run {
-                config: Self::resolve(base, args.name.clone(), &cli)?,
-            }),
+            Cmd::Run(args) => {
+                let mut config = base.load_sandbox(args.name.clone(), args.sandbox_layer())?;
+                config.validate()?;
+                config.keep = args.keep;
+                config.no_attach = args.no_attach;
+                App::Run(Run { config })
+            }
             Cmd::Attach(args) => {
-                let config = Self::resolve(base, args.name.clone(), &cli)?;
+                let config = base.load_sandbox(args.name.clone(), args.command_layer())?;
+                config.validate()?;
                 let name = config.name.clone();
                 let command = config.sandbox.command.clone();
 
@@ -111,15 +117,6 @@ impl App {
             App::Status(command) => command.execute(),
             App::List(command) => command.execute(),
         }
-    }
-
-    /// Read one sandbox's configuration, overlay the command line on it, and
-    /// check the result.
-    fn resolve(base: BaseConfig, name: Name, cli: &Cli) -> Result<Config> {
-        let mut config = base.load_sandbox(name)?;
-        cli.apply(&mut config);
-        config.validate()?;
-        Ok(config)
     }
 }
 

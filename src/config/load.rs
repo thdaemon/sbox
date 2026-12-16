@@ -41,6 +41,13 @@ impl<'a> ConfigLoader<'a> {
         Ok(self)
     }
 
+    /// Merge one more layer that was not read from a file, such as the command
+    /// line. It follows the same rules and comes after every file layer.
+    pub fn overlay(mut self, layer: toml::Value) -> ConfigLoader<'a> {
+        Self::merge(&mut self.merged, layer, "", self.append);
+        self
+    }
+
     /// Merge an overlay into a base: tables recurse, the keys in append append,
     /// everything else replaces. The path is the dotted path of the base, used
     /// only to decide appending.

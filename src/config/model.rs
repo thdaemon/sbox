@@ -62,6 +62,19 @@ pub(crate) enum PkiMode {
     Isolate,
 }
 
+impl PkiMode {
+    /// The spelling the configuration file and the command line share. The
+    /// command line layer writes it so that the merged document reads the mode
+    /// exactly as a file would.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            PkiMode::Ro => "ro",
+            PkiMode::Rw => "rw",
+            PkiMode::Isolate => "isolate",
+        }
+    }
+}
+
 /// A [[bind]] as it is written. The destination defaults to the source and
 /// the mode to read-write; the mount layer applies both when it builds the
 /// tree, since that is the only place they have meaning.
@@ -340,7 +353,7 @@ impl SandboxConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_SESSION_RULES, Dbus, EnvValue, Hostname, SandboxConfig};
+    use super::{DEFAULT_SESSION_RULES, Dbus, EnvValue, Hostname, PkiMode, SandboxConfig};
     use crate::name::Name;
 
     #[test]
@@ -360,6 +373,15 @@ mod tests {
             Hostname::Named("chosen".into())
         );
         assert_eq!(Hostname::Real.resolve("host", &name), Hostname::Real);
+    }
+
+    #[test]
+    fn pki_modes_spell_themselves_the_way_the_file_reads_them() {
+        for mode in [PkiMode::Ro, PkiMode::Rw, PkiMode::Isolate] {
+            let text = format!("[shares]\npki = \"{}\"\n", mode.as_str());
+            let config: SandboxConfig = toml::from_str(&text).expect("toml");
+            assert_eq!(config.shares.pki, mode);
+        }
     }
 
     #[test]
