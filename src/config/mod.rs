@@ -303,6 +303,59 @@ mod tests {
     }
 
     #[test]
+    fn the_main_config_can_include_program_settings() {
+        let config = load(
+            "main-include",
+            &[
+                ("config.toml", "include = ['paths.toml']"),
+                ("paths.toml", "sandbox_root = '~/Boxes'"),
+            ],
+            &["run", "work"],
+        );
+        assert_eq!(
+            config.sandbox_dir(),
+            config.dirs().home().join("Boxes/work")
+        );
+    }
+
+    #[test]
+    fn includes_merge_in_place_across_sandbox_layers() {
+        let config = load(
+            "sandbox-includes",
+            &[
+                (
+                    "common.toml",
+                    "[dbus]\nsession = ['talk=common']\n[env]\ninclude = 'kept'",
+                ),
+                (
+                    "global.toml",
+                    "include = ['common.toml']\n[dbus]\nsession = ['talk=global']",
+                ),
+                ("sandbox.d/shared.toml", "[dbus]\nsession = ['talk=shared']"),
+                (
+                    "sandbox.d/work.toml",
+                    "include = ['shared.toml']\n[dbus]\nsession = ['talk=work']",
+                ),
+            ],
+            &["run", "--dbus-session-rule", "talk=cli", "work"],
+        );
+        assert_eq!(
+            config.sandbox.dbus.session,
+            [
+                "talk=common",
+                "talk=global",
+                "talk=shared",
+                "talk=work",
+                "talk=cli"
+            ]
+        );
+        assert_eq!(
+            config.sandbox.env.get("include"),
+            Some(&EnvValue::Value("kept".into()))
+        );
+    }
+
+    #[test]
     fn a_sandbox_only_reads_its_own_file() {
         let config = load(
             "other",

@@ -209,6 +209,25 @@ From lowest to highest:
 Merge rules: `bind`, `dbus.session` and `dbus.system` append across the three
 layers; every other key is replaced.
 
+### Including other files
+
+`config.toml`, `global.toml` and `sandbox.d/<name>.toml` can each include other
+TOML files using a top-level `include` array of path strings. Included files
+can themselves include other files. For example, a sandbox settings file
+might start with
+
+```toml
+include = ["common.toml", "../shared/workstation.toml"]
+
+[shares]
+x11 = false
+```
+
+Relative paths start in the directory of the file containing the directive,
+after resolving symbolic links. sbox merges the listed files in order, then
+applies the settings in the current file. Each reference merges the file again.
+A missing included file or an include cycle is an error.
+
 ### config.toml
 
 ```toml

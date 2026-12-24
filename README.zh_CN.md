@@ -170,6 +170,19 @@ $XDG_CONFIG_HOME/sbox/sandbox.d/<name>.toml  单个沙盒的设置
 
 合并规则：`bind`、`dbus.session`、`dbus.system` 在三层之间追加；其他键被覆盖。
 
+### 引入其他文件
+
+`config.toml`、`global.toml` 和 `sandbox.d/<name>.toml` 都可以通过顶层 `include` 数组引入其他 TOML 文件，数组的每一项都是路径字符串。被引入的文件也可以继续引入其他文件。下面是沙盒配置文件的示例。
+
+```toml
+include = ["common.toml", "../shared/workstation.toml"]
+
+[shares]
+x11 = false
+```
+
+相对路径以写有 `include` 的文件解析符号链接后所在的目录为基准。sbox 按声明顺序合并引入的文件，最后应用当前文件的设置。同一个文件被引入多次就会合并多次。被引入的文件不存在或出现循环引用时，sbox 会报错。
+
 ### config.toml
 
 ```toml
