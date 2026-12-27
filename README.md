@@ -21,7 +21,8 @@ Runtime requirements: Linux 5.12 or newer with unprivileged user namespaces enab
 The default configuration also needs `xdg-dbus-proxy` available in `PATH` (not needed
 when using `--share-raw-dbus`).
 
-Build requirements: Rust 1.85 or newer.
+Building requires Rust 1.85 or newer with Cargo. Installing with Meson also
+requires Meson 1.1 or newer, Ninja and Python 3.11 or newer.
 
 ## Why sbox exists
 
@@ -47,33 +48,40 @@ Bubblewrap has not fixed yet (`/etc/resolv.conf` may be a symlink in some setups
 
 ## Building and installing
 
-### Building
+### Installing with Meson
 
 ```sh
 git clone https://github.com/thdaemon/sbox.git
 cd sbox
-cargo build --release
-```
-
-The binary is `target/release/sbox`.
-
-### Installing
-
-```sh
-cargo install --path .                 # installs to ~/.cargo/bin/sbox
-```
-
-Or copy it manually:
-
-```sh
-sudo install -Dm755 target/release/sbox /usr/local/bin/sbox
-```
-
-Verify the install:
-
-```sh
+meson setup build --prefix=/usr/local
+meson compile -C build
+sudo meson install -C build --no-rebuild
 sbox -V
-sbox -h
+```
+
+The commands above install the following files and leave existing user
+configuration untouched.
+
+- `/usr/local/bin/sbox`
+- `/usr/local/share/sbox/examples/config.toml` for the program configuration template
+- `/usr/local/share/sbox/examples/sandbox.toml` for the sandbox configuration template
+- `/usr/local/share/licenses/sbox/COPYING` for the license
+
+> Use `DESTDIR` to specify a staging directory. The following commands stage
+> files under `$PWD/pkg/usr`.
+>
+> ```sh
+> meson setup build-pkg --prefix=/usr
+> meson compile -C build-pkg
+> DESTDIR="$PWD/pkg" meson install -C build-pkg --no-rebuild
+> ```
+
+### Using Cargo directly
+
+For daily development or installing just the binary, use Cargo directly.
+
+```sh
+cargo install --path . --locked
 ```
 
 ## Quick start

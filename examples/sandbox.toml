@@ -1,0 +1,101 @@
+# Copy this template to $XDG_CONFIG_HOME/sbox/global.toml for all sandboxes.
+# For one sandbox, put only the overrides in $XDG_CONFIG_HOME/sbox/sandbox.d/<name>.toml.
+# XDG_CONFIG_HOME defaults to ~/.config. Restart the sandbox after changing its settings.
+
+#################################################################################################
+
+# Load these files in order before applying this file's settings. Relative paths start in this file's directory.
+# include = ["common.toml"]
+
+# Use false for "<host>-sbox-<name>", true to share the host's UTS namespace, or a string for a custom hostname.
+hostname = false
+
+# Keep false to prevent processes from creating more user namespaces. Enable only for applications that require them.
+nested = false
+
+# Use true to appear as UID and GID 0 inside the sandbox. Host file access still uses the caller's identity.
+fakeroot = false
+
+# Override the host directory mounted as $HOME for one sandbox. The default is <sandbox_root>/<name>.
+# dir = "~/Sandbox/work"
+
+# Set the executable and its arguments for run and attach when no command is given. The default is $SHELL -l.
+# command = ["/bin/bash", "-l"]
+
+#################################################################################################
+# Choose which host resources to share when the sandbox starts.
+[shares]
+# Share the local X11 display socket and read-only Xauthority credentials when available. Disable to clear DISPLAY and XAUTHORITY.
+x11 = true
+
+# Share the Wayland socket named by WAYLAND_DISPLAY, falling back to wayland-0. Disable to clear WAYLAND_DISPLAY.
+wayland = true
+
+# Expose the host's /dev/dri device nodes for hardware-accelerated graphics when available.
+dri = true
+
+# Share the host's PipeWire and PulseAudio sockets so applications can use the host audio servers.
+audio = true
+
+# Mount the host's resolver file read-only at /etc/resolv.conf so DNS works even if its symlink target is hidden.
+resolv_conf = true
+
+# Share the host's ~/.pki read-only with "ro", allow changes with "rw", or use the sandbox's own directory with "isolate".
+pki = "ro"
+
+#################################################################################################
+# Configure desktop integration independently of the display sockets above.
+[gui]
+# Mount the user's GTK 3 and GTK 4 settings read-only under ~/.config so applications inherit the host theme.
+gtk_config = true
+
+# Share user-installed icon themes read-only from ~/.icons and $XDG_DATA_HOME/icons.
+icons = true
+
+# Mount user-installed fonts from $XDG_DATA_HOME/fonts read-only at ~/.local/share/fonts.
+fonts = true
+
+# Share the user's Fontconfig settings read-only so font substitutions and rendering preferences match the host.
+fontconfig = true
+
+# Set IBUS_USE_PORTAL=1 to request portal-based input methods. Disable to leave the variable unchanged.
+ibus = true
+
+#################################################################################################
+# Control access to the host's session and system buses.
+[dbus]
+# Keep false to filter both buses through xdg-dbus-proxy. Setting true exposes the host buses directly and bypasses all rules below.
+raw = false
+
+# Log proxy traffic to $XDG_STATE_HOME/sbox/<name>/xdg-dbus-proxy-debug.log to diagnose denied requests.
+debug = false
+
+# Set true to omit sbox's built-in rules on both buses. Explicit rules from all configuration layers still apply.
+no_default_rules = false
+
+# Append session bus rules such as "talk=org.example.Service". Use talk, own, see or call without a leading "--".
+session = []
+
+# Append system bus rules in the same format as session rules. An empty list preserves rules from earlier layers.
+system = []
+
+#################################################################################################
+# Apply these environment changes last in every session, after terminal and sandbox settings.
+[env]
+# Set a variable to a literal string, overriding any inherited value. Quote numeric values too.
+# EDITOR = "vi"
+
+# Use the boolean false to remove a variable entirely. An empty string leaves it set.
+# EXAMPLE_VAR = false
+
+#################################################################################################
+# Uncomment the block below for each additional bind mount. Mounts accumulate across configuration layers.
+# [[bind]]
+# Choose an existing file or directory on the host. Use an absolute path or ~/ for the caller's home directory.
+# source = "~/projects"
+
+# Set the optional mount point inside the sandbox. Use an absolute path or ~/ for the sandbox home. Omit to reuse the source path.
+# dest = "~/projects"
+
+# Choose "ro" for read-only access, "rw" for read-write access (default), or "dev" for read-write access with device nodes enabled.
+# mode = "ro"

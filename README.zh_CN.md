@@ -12,7 +12,7 @@
 
 运行要求：Linux 5.12 及以上，开启非特权 user namespace；默认配置下还需要 `xdg-dbus-proxy` 在 `PATH` 中（使用 `--share-raw-dbus` 时不需要）。
 
-构建要求：Rust 1.85 及以上。
+构建需要 Rust 1.85 及以上版本和 Cargo。使用 Meson 安装还需要 Meson 1.1 及以上版本、Ninja 和 Python 3.11 及以上版本。
 
 ## 为什么要有 sbox
 
@@ -24,33 +24,38 @@
 
 ## 构建与安装
 
-### 构建
+### 使用 Meson 安装
 
 ```sh
 git clone https://github.com/thdaemon/sbox.git
 cd sbox
-cargo build --release
-```
-
-产物是 `target/release/sbox`。
-
-### 安装
-
-```sh
-cargo install --path .                 # 安装到 ~/.cargo/bin/sbox
-```
-
-或者手动复制：
-
-```sh
-sudo install -Dm755 target/release/sbox /usr/local/bin/sbox
-```
-
-验证：
-
-```sh
+meson setup build --prefix=/usr/local
+meson compile -C build
+sudo meson install -C build --no-rebuild
 sbox -V
-sbox -h
+```
+
+上述安装命令会安装以下文件，保留已有的用户配置。
+
+- `/usr/local/bin/sbox`
+- `/usr/local/share/sbox/examples/config.toml`，程序配置模板
+- `/usr/local/share/sbox/examples/sandbox.toml`，沙盒配置模板
+- `/usr/local/share/licenses/sbox/COPYING`，许可证
+
+> 可用 `DESTDIR` 指定暂存目录。以下命令将文件暂存到 `$PWD/pkg/usr` 下。
+> 
+> ```sh
+> meson setup build-pkg --prefix=/usr
+> meson compile -C build-pkg
+> DESTDIR="$PWD/pkg" meson install -C build-pkg --no-rebuild
+> ```
+
+### 直接使用 Cargo
+
+日常开发或仅安装可执行文件时，可直接使用 Cargo。
+
+```sh
+cargo install --path . --locked
 ```
 
 ## 快速开始

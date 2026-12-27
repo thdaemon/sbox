@@ -6,6 +6,11 @@ edition = "2024"
 description = "Unprivileged sandbox bootstrapper with persistent namespaces"
 license = "AGPL-3.0-or-later"
 
+[profile.debugoptimized]
+inherits = "release"
+opt-level = 2
+debug = true
+
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

@@ -1,0 +1,4 @@
+# Copy to $XDG_CONFIG_HOME/sbox/config.toml (usually ~/.config/sbox/config.toml).
+
+# Each sandbox gets a separate home directory under this path.
+sandbox_root = "~/Sandbox"

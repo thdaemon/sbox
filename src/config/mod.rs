@@ -261,6 +261,24 @@ mod tests {
     }
 
     #[test]
+    fn example_templates_load_together() {
+        let config = load(
+            "examples",
+            &[
+                ("config.toml", include_str!("../../examples/config.toml")),
+                ("global.toml", include_str!("../../examples/sandbox.toml")),
+            ],
+            &["run", "work"],
+        );
+        config.validate().expect("valid example configuration");
+        assert_eq!(
+            config.sandbox_dir(),
+            config.dirs().home().join("Sandbox/work")
+        );
+        assert!(config.sandbox.binds.is_empty());
+    }
+
+    #[test]
     fn defaults_are_concrete() {
         let config = load("defaults", &[], &["run", "work"]);
         assert!(config.sandbox.shares.x11);
