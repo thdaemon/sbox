@@ -20,6 +20,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 
+use super::home::Home;
 use super::readiness::{Fault, Readiness};
 
 /// The short-lived setup process: everything that needs host paths, the name,
@@ -82,6 +83,12 @@ impl Setup {
         let lock = self.take_lock()?;
         let listener = self.publish_socket()?;
 
+        let sandbox_dir = self.config.sandbox_dir();
+        Home::new(&sandbox_dir)
+            .skeleton(self.config.home_skeleton().as_deref())
+            .make()
+            .with_context(|| format!("preparing sandbox home {}", sandbox_dir.display()))?;
+
         let paths = self.config.paths();
         let dbus = &self.config.sandbox.dbus;
 
@@ -119,7 +126,7 @@ impl Setup {
             eprintln!(
                 "sbox: starting sandbox '{}' in {}",
                 self.config.name(),
-                self.config.sandbox_dir().display()
+                sandbox_dir.display()
             );
         }
 

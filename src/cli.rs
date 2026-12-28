@@ -90,6 +90,10 @@ pub(crate) struct RunArgs {
     #[arg(long, value_name = "DIR", help_heading = "Sandbox")]
     pub sandbox_dir: Option<String>,
 
+    /// Skip copying the home skeleton (default: /etc/skel) into a new sandbox home
+    #[arg(long, help_heading = "Sandbox")]
+    pub no_home_skeleton: bool,
+
     /// Hostname inside the sandbox
     #[arg(long, value_name = "NAME", help_heading = "Sandbox")]
     pub hostname: Option<String>,
@@ -259,6 +263,9 @@ impl RunArgs {
 
         if let Some(dir) = &self.sandbox_dir {
             layer.insert("dir".into(), dir.as_str().into());
+        }
+        if self.no_home_skeleton {
+            layer.insert("home_skeleton".into(), false.into());
         }
 
         if self.real_hostname {

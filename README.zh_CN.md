@@ -206,6 +206,7 @@ sandbox_root = "~/Sandbox"
 hostname = "work"
 
 dir = "~/Sandbox/work"   # 沙盒内 $HOME，默认为 <sandbox_root>/<name>（见下方说明）
+home_skeleton = true     # true 使用 /etc/skel，false 跳过复制，字符串指定模板目录
 command = ["/bin/bash", "-l"] # 默认执行的命令，不配置时使用 $SHELL -l，$SHELL 默认 /bin/bash
 nested = false           # 允许沙盒内再建 user namespace
 fakeroot = false         # 把 uid/gid 0 映射给调用者
@@ -260,6 +261,16 @@ mode = "ro"
 3. `<sandbox_root>/<name>`
 4. `~/Sandbox/<name>`
 
+`sbox run` 新建此目录时，会递归复制主目录模板中的内容，包括隐藏文件和子目录，并保留符号链接。已有的主目录即使为空也会跳过复制。
+
+可以在 `global.toml` 或 `sandbox.d/<name>.toml` 中设置 `home_skeleton`。
+
+- `true`（默认值）使用宿主机的 `/etc/skel`。
+- `false` 跳过复制。
+- 字符串指定宿主机上的其他模板目录，例如 `home_skeleton = "~/templates/work"`。路径在展开 `~` 后必须是绝对路径。新建的沙盒主目录不能位于模板目录内。
+
+如果指定的模板目录不存在，sbox 会跳过复制。即使配置了自定义模板，也可以用 `sbox run --no-home-skeleton work` 跳过复制。
+
 ### D-Bus 规则
 
 `dbus.session` 和 `dbus.system` 里的字符串是 `xdg-dbus-proxy` 的规则，形如 `talk=org.freedesktop.portal.*`，支持 `talk`/`own`/`see`/`call`。
@@ -301,6 +312,7 @@ mode = "ro"
 | --- | --- |
 | `NAME` | 沙盒名，必填 |
 | `--sandbox-dir DIR` | 沙盒内 `$HOME` |
+| `--no-home-skeleton` | 创建沙盒主目录时跳过复制模板内容 |
 | `--hostname NAME` | 沙盒主机名 |
 | `-H, --real-hostname` | 保留宿主主机名（与 `--hostname` 互斥） |
 | `--fakeroot` | 映射 uid/gid 0 |

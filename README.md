@@ -256,6 +256,7 @@ key in its configuration file.
 hostname = "work"
 
 dir = "~/Sandbox/work"   # $HOME inside the sandbox; defaults to <sandbox_root>/<name> (see below)
+home_skeleton = true     # true uses /etc/skel, false skips copying, a string selects a directory
 command = ["/bin/bash", "-l"] # command run by default; when unset, $SHELL -l is used, $SHELL defaulting to /bin/bash
 nested = false           # allow nested user namespaces inside the sandbox
 fakeroot = false         # map uid/gid 0 to the caller
@@ -309,6 +310,21 @@ mode = "ro"
 2. The `dir` key in the sandbox configuration file
 3. `<sandbox_root>/<name>`
 4. `~/Sandbox/<name>`
+
+When `sbox run` creates this directory, it copies the contents of the home
+skeleton, including hidden files and subdirectories. Symbolic links are copied
+as links. Existing homes are left alone, even if empty.
+
+Set `home_skeleton` in `global.toml` or `sandbox.d/<name>.toml`.
+
+- `true` (default) uses the host's `/etc/skel`.
+- `false` skips the copy.
+- A string such as `home_skeleton = "~/templates/work"` selects a different
+  host directory. The path must be absolute after expanding `~`. Keep the new
+  sandbox home outside the template directory.
+
+If the selected directory is missing, sbox skips the copy. The command-line
+option `sbox run --no-home-skeleton work` skips it even with a custom directory.
 
 ### D-Bus rules
 
@@ -372,6 +388,7 @@ Global:
 | --- | --- |
 | `NAME` | Sandbox name, required |
 | `--sandbox-dir DIR` | `$HOME` inside the sandbox |
+| `--no-home-skeleton` | Skip copying the home skeleton when creating the sandbox home |
 | `--hostname NAME` | Sandbox hostname |
 | `-H, --real-hostname` | Keep the host hostname (conflicts with `--hostname`) |
 | `--fakeroot` | Map uid/gid 0 |

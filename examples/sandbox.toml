@@ -19,6 +19,10 @@ fakeroot = false
 # Override the host directory mounted as $HOME for one sandbox. The default is <sandbox_root>/<name>.
 # dir = "~/Sandbox/work"
 
+# Copy skeleton files into sandbox home when sandbox is first created.
+# true uses /etc/skel, false skips copying, a string selects a custom skel directory
+home_skeleton = true
+
 # Set the executable and its arguments for run and attach when no command is given. The default is $SHELL -l.
 # command = ["/bin/bash", "-l"]
 

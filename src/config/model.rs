@@ -278,6 +278,17 @@ impl<'de> Deserialize<'de> for EnvValue {
     }
 }
 
+/// A flag selects or disables /etc/skel. A path selects another directory.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(
+    untagged,
+    expecting = "a boolean or a directory path for home_skeleton"
+)]
+pub(super) enum HomeSkeleton {
+    Enabled(bool),
+    Directory(String),
+}
+
 /// One sandbox's settings as the files and the command line describe them.
 /// Defaults that depend on the invocation -- the derived hostname, the sandbox
 /// directory, the built-in dbus rules -- are applied by the layer that uses
@@ -288,6 +299,7 @@ pub(crate) struct SandboxConfig {
     pub hostname: Hostname,
     /// The in-sandbox $HOME as written; `~` is expanded when it is used.
     pub dir: String,
+    pub(super) home_skeleton: HomeSkeleton,
     pub command: Vec<String>,
     pub nested: bool,
     pub fakeroot: bool,
@@ -304,6 +316,7 @@ impl Default for SandboxConfig {
         SandboxConfig {
             hostname: Hostname::Auto,
             dir: String::new(),
+            home_skeleton: HomeSkeleton::Enabled(true),
             command: default_command(),
             nested: false,
             fakeroot: false,

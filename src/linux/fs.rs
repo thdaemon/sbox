@@ -214,6 +214,26 @@ impl FsNode {
 pub(crate) struct FsDir<'a>(&'a FsNode);
 
 impl FsDir<'_> {
+    /// Move one entry without replacing an existing destination, even an empty directory.
+    pub fn rename_noreplace(&self, name: &Path, dest: FsDir<'_>, new_name: &Path) -> Result<()> {
+        let name = cname(name)?;
+        let new_name = cname(new_name)?;
+        let ret = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                self.0.as_raw_fd(),
+                name.as_ptr(),
+                dest.0.as_raw_fd(),
+                new_name.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if ret < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     /// Create a directory and return a descriptor for it. An existing
     /// directory is not an error; a non-directory already sitting there is.
     pub fn mkdir(&self, name: &Path, mode: u32) -> Result<FsNode> {

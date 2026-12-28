@@ -5,11 +5,12 @@
 //! that claims the name, enters the namespaces and becomes PID 1, and the pipe
 //! they report over.
 
+mod home;
 mod readiness;
 mod setup;
 
 use crate::config::Config;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use nix::sys::signal::{Signal, kill};
 use nix::sys::wait::waitpid;
 use nix::unistd::{ForkResult, fork};
@@ -36,9 +37,6 @@ impl<'a> Launcher<'a> {
         // Always let a daemon arbitrate through the lock file: if one is
         // already running it reports "busy" immediately and the caller
         // attaches instead.
-        let sandbox_dir = self.config.sandbox_dir();
-        std::fs::create_dir_all(&sandbox_dir)
-            .with_context(|| format!("mkdir {}", sandbox_dir.display()))?;
         std::fs::create_dir_all(self.config.paths().state_dir())?;
 
         let (readiness, watch) = channel()?;

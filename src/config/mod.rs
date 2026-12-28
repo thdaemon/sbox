@@ -26,7 +26,7 @@ use crate::config::model::MainConfig;
 use crate::name::Name;
 use anyhow::{Context, Result, bail};
 use load::ConfigLoader;
-use model::SandboxConfig;
+use model::{HomeSkeleton, SandboxConfig};
 use std::path::PathBuf;
 
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -121,6 +121,10 @@ impl Config {
             bail!("the sandbox directory '{}' must be absolute", dir.display());
         }
 
+        if self.home_skeleton().is_some_and(|path| !path.is_absolute()) {
+            bail!("home_skeleton must be an absolute directory path after expanding '~'");
+        }
+
         for bind in &self.sandbox.binds {
             let source = self.dirs().expand(&bind.source);
             if !source.is_absolute() {
@@ -170,6 +174,15 @@ impl Config {
     /// Whether the sandbox outlives its last session (--keep or --no-attach).
     pub fn persistent(&self) -> bool {
         self.keep || self.no_attach
+    }
+
+    /// The host directory to copy when creating a sandbox home.
+    pub fn home_skeleton(&self) -> Option<PathBuf> {
+        match &self.sandbox.home_skeleton {
+            HomeSkeleton::Enabled(true) => Some("/etc/skel".into()),
+            HomeSkeleton::Enabled(false) => None,
+            HomeSkeleton::Directory(path) => Some(self.dirs().expand(path)),
+        }
     }
 
     /// The in-sandbox $HOME: the configured directory, or <sandbox_root>/<name>
@@ -281,6 +294,7 @@ mod tests {
     #[test]
     fn defaults_are_concrete() {
         let config = load("defaults", &[], &["run", "work"]);
+        assert_eq!(config.home_skeleton(), Some("/etc/skel".into()));
         assert!(config.sandbox.shares.x11);
         assert!(config.sandbox.gui.icons);
         assert_eq!(config.sandbox.shares.pki, PkiMode::Ro);
@@ -482,6 +496,42 @@ mod tests {
             config.sandbox_dir(),
             config.dirs().home().join("Sandbox/work")
         );
+    }
+
+    #[test]
+    fn home_skeleton_follows_the_sandbox_layers() {
+        let files = [
+            ("global.toml", "home_skeleton = '/srv/skel'"),
+            ("sandbox.d/work.toml", "home_skeleton = '~/templates/work'"),
+            ("sandbox.d/defaults.toml", "home_skeleton = true"),
+            ("sandbox.d/empty.toml", "home_skeleton = false"),
+        ];
+        let other = load("skel-global", &files, &["run", "other"]);
+        assert_eq!(other.home_skeleton(), Some("/srv/skel".into()));
+        let work = load("skel-work", &files, &["run", "work"]);
+        assert_eq!(
+            work.home_skeleton(),
+            Some(work.dirs().home().join("templates/work"))
+        );
+        let defaults = load("skel-defaults", &files, &["run", "defaults"]);
+        assert_eq!(defaults.home_skeleton(), Some("/etc/skel".into()));
+        let empty = load("skel-empty", &files, &["run", "empty"]);
+        assert_eq!(empty.home_skeleton(), None);
+        let disabled = load("skel-cli", &files, &["run", "work", "--no-home-skeleton"]);
+        assert_eq!(disabled.home_skeleton(), None);
+    }
+
+    #[test]
+    fn home_skeleton_paths_must_resolve_to_absolute_paths() {
+        for path in ["", "relative"] {
+            let config = load(
+                "skel-relative",
+                &[("global.toml", &format!("home_skeleton = '{path}'"))],
+                &["run", "work"],
+            );
+            let error = config.validate().expect_err("invalid skeleton path");
+            assert!(error.to_string().contains("home_skeleton"));
+        }
     }
 
     #[test]

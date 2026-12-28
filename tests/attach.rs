@@ -203,6 +203,30 @@ fn status_field(base: &std::path::Path, name: &str, key: &str) -> Option<String>
 }
 
 #[test]
+fn a_custom_home_skeleton_can_be_disabled_on_the_command_line() {
+    let base = scratch("skeleton");
+    let config = base.join(".config");
+    std::fs::create_dir_all(config.join("sbox")).expect("config dir");
+    std::fs::write(config.join("sbox/global.toml"), "home_skeleton = '~/skel'").expect("config");
+    std::fs::create_dir(base.join("skel")).expect("skeleton");
+    std::fs::write(base.join("skel/.marker"), "custom").expect("marker");
+
+    for disabled in [false, true] {
+        let name = format!("skel{disabled}{}", std::process::id());
+        let home = base.join(&name);
+        let mut cmd = sbox_run(&base, &home, &[]);
+        cmd.env("XDG_CONFIG_HOME", &config);
+        if disabled {
+            cmd.arg("--no-home-skeleton");
+        }
+        let status = cmd.args([&name, "--", "true"]).status().expect("run");
+        assert!(status.success());
+        assert_eq!(home.join(".marker").exists(), !disabled);
+    }
+    std::fs::remove_dir_all(base).expect("clean up");
+}
+
+#[test]
 fn one_sandbox_per_name_not_per_directory() {
     // The lock is keyed by the sandbox name, like the socket and the state
     // directory. Two runs with different --sandbox-dir used to take different
@@ -227,6 +251,7 @@ fn one_sandbox_per_name_not_per_directory() {
         Some(first.display().to_string().as_str()),
         "the second run replaced the first sandbox"
     );
+    assert!(!second.exists(), "the second run created an unused home");
 
     let out = sbox_command(&base, &["attach", &name, "--", "sh", "-c", "echo shared"])
         .output()
