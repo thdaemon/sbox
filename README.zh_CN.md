@@ -12,7 +12,7 @@
 
 运行要求：Linux 5.12 及以上，开启非特权 user namespace；默认配置下还需要 `xdg-dbus-proxy` 在 `PATH` 中（使用 `--share-raw-dbus` 时不需要）。
 
-构建需要 Rust 1.85 及以上版本和 Cargo。使用 Meson 安装还需要 Meson 1.1 及以上版本、Ninja 和 Python 3.11 及以上版本。
+构建需要 Rust 1.88 及以上版本和 Cargo。使用 Meson 安装还需要 Meson 1.1 及以上版本、Ninja 和 Python 3.11 及以上版本。
 
 ## 为什么要有 sbox
 

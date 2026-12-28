@@ -21,7 +21,7 @@ Runtime requirements: Linux 5.12 or newer with unprivileged user namespaces enab
 The default configuration also needs `xdg-dbus-proxy` available in `PATH` (not needed
 when using `--share-raw-dbus`).
 
-Building requires Rust 1.85 or newer with Cargo. Installing with Meson also
+Building requires Rust 1.88 or newer with Cargo. Installing with Meson also
 requires Meson 1.1 or newer, Ninja and Python 3.11 or newer.
 
 ## Why sbox exists

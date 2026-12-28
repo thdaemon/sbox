@@ -1,7 +1,7 @@
 [package]
 name = "sbox"
-version = "0.3.0"
-rust-version = "1.85"
+version = "0.3.1"
+rust-version = "1.88"
 edition = "2024"
 description = "Unprivileged sandbox bootstrapper with persistent namespaces"
 license = "AGPL-3.0-or-later"
@@ -15,7 +15,7 @@ debug = true
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 libc = "0.2"
-nix = { version = "0.31", features = [
+nix = { version = "0.32", features = [
     "user",
     "mount",
     "sched",
