@@ -13,7 +13,7 @@
 use crate::linux::sys;
 use anyhow::{Context, Result};
 use nix::fcntl::OFlag;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::time::{Duration, Instant};
 
 /// Both ends of the readiness pipe: the writer goes to the setup process, the
@@ -43,24 +43,30 @@ pub(super) enum Report {
 /// The write end: held by the setup process, used once.
 pub(super) struct Readiness(OwnedFd);
 
+impl AsRawFd for Readiness {
+    fn as_raw_fd(&self) -> RawFd {
+        self.0.as_raw_fd()
+    }
+}
+
 impl Readiness {
     /// The sandbox is up. Dropping the pipe end tells the caller there is
     /// nothing more to come.
     pub fn ready(self) {
         // Best effort: a report that cannot be delivered has nobody left to
         // tell.
-        let _ = sys::write_all(self.0.as_raw_fd(), b"R");
+        let _ = sys::write_all(self.as_raw_fd(), b"R");
     }
 
     /// Another process owns the name; the caller attaches to that sandbox
     /// instead of starting a second one.
     pub fn busy(self) {
-        let _ = sys::write_all(self.0.as_raw_fd(), b"B");
+        let _ = sys::write_all(self.as_raw_fd(), b"B");
     }
 
     /// Setup failed. The setup process prints the reason before it exits.
     pub fn failed(self) {
-        let _ = sys::write_all(self.0.as_raw_fd(), b"E");
+        let _ = sys::write_all(self.as_raw_fd(), b"E");
     }
 }
 
@@ -177,7 +183,7 @@ mod tests {
         for (byte, expected) in [(b'B', Report::Busy), (b'E', Report::Failed)] {
             let (readiness, watch) = channel().expect("channel");
             let start = Instant::now();
-            sys::write_all(readiness.0.as_raw_fd(), &[byte]).expect("write");
+            sys::write_all(readiness.as_raw_fd(), &[byte]).expect("write");
             drop(readiness);
             assert!(
                 start.elapsed() < Duration::from_secs(1),
@@ -190,7 +196,7 @@ mod tests {
     #[test]
     fn an_unknown_byte_is_a_failure() {
         let (readiness, watch) = channel().expect("channel");
-        sys::write_all(readiness.0.as_raw_fd(), b"X").expect("write");
+        sys::write_all(readiness.as_raw_fd(), b"X").expect("write");
         drop(readiness);
         assert_eq!(
             watch.wait(Duration::from_secs(5)).expect("wait"),

@@ -1,6 +1,6 @@
 [package]
 name = "sbox"
-version = "0.4.0"
+version = "0.4.1"
 rust-version = "1.88"
 edition = "2024"
 description = "Unprivileged sandbox bootstrapper with persistent namespaces"

@@ -22,6 +22,15 @@ fn write_file(path: &str, data: &str) -> Result<()> {
     std::fs::write(path, data).with_context(|| format!("writing {}", path))
 }
 
+/// Close all file descriptors in the inclusive range.
+///
+/// # Safety
+/// No live Rust object may own or borrow a descriptor in this range.
+pub(crate) unsafe fn close_range(first: u32, last: u32) -> Result<()> {
+    let ret = unsafe { libc::syscall(libc::SYS_close_range, first, last, 0u32) };
+    check(ret as i32, "close_range")
+}
+
 /// read(2), retrying a read that a signal interrupted. Zero means the peer
 /// closed the pipe.
 pub(crate) fn read_some(fd: RawFd, buf: &mut [u8]) -> std::io::Result<usize> {

@@ -14,7 +14,7 @@ use crate::sandbox::mount::Builder;
 use anyhow::{Context, Result};
 use nix::sched::{CloneFlags, unshare};
 use nix::sys::stat::{Mode, umask};
-use nix::unistd::{ForkResult, Pid, fork, sethostname};
+use nix::unistd::{ForkResult, Pid, fork, sethostname, setsid};
 use std::fs::File;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -40,7 +40,7 @@ impl Setup {
     /// Start the sandbox, reporting the outcome through the readiness pipe.
     /// Never returns: success ends in the daemon, failure in _exit.
     pub fn run(self, readiness: Readiness) -> ! {
-        let prepared = match self.prepare() {
+        let prepared = match self.prepare(&readiness) {
             Ok(prepared) => prepared,
             Err(fault) => Self::report(fault, readiness),
         };
@@ -73,7 +73,20 @@ impl Setup {
     /// Everything that must happen once, on the host, before the process
     /// splits: the name, the control socket, the proxies, the namespaces, and
     /// the pipe the child reports its host pid on.
-    fn prepare(&self) -> Result<Prepared, Fault> {
+    fn prepare(&self, readiness: &Readiness) -> Result<Prepared, Fault> {
+        // SAFETY: The launcher dropped the read end after fork. Only stdio
+        // and the readiness writer are in use. Close inherited descriptors
+        // before opening anything else or starting the D-Bus proxy.
+        let keep = readiness.as_raw_fd() as u32;
+        unsafe {
+            if keep > 3 {
+                sys::close_range(3, keep - 1)?;
+            }
+            sys::close_range((keep + 1).max(3), u32::MAX)?;
+        }
+
+        setsid().context("setsid")?;
+
         umask(Mode::S_IRWXG | Mode::S_IRWXO);
 
         // The daemon log is a host path, so it is opened before the mount tree.
@@ -84,7 +97,7 @@ impl Setup {
         let state_dir = paths.state_dir();
         std::fs::create_dir_all(&state_dir)
             .with_context(|| format!("mkdir {}", state_dir.display()))?;
-        let output = Output::open(&state_dir);
+        let output = Output::open(&state_dir)?;
 
         let host = HostEnv::snapshot();
 
@@ -107,12 +120,10 @@ impl Setup {
 
         let (dbus_proxy_sockets, dbus_proxy_guard) = DbusProxy::new()
             .debug(dbus.debug)
-            .log(dbus.debug.then(|| {
-                self.config
-                    .paths()
-                    .state_dir()
-                    .join("xdg-dbus-proxy-debug.log")
-            }))
+            .log(
+                dbus.debug
+                    .then(|| state_dir.join("xdg-dbus-proxy-debug.log")),
+            )
             .session(dbus_session.map(|address| {
                 BusSpec::new(
                     address,
@@ -244,9 +255,9 @@ impl Setup {
             }
         };
 
-        // Everything that can fail has run. From here on this process is the
-        // sandbox and must not keep the caller's terminal.
-        output.detach();
+        if let Err(err) = output.detach() {
+            Self::report(err.into(), readiness);
+        }
 
         readiness.ready();
 
@@ -471,39 +482,33 @@ impl Prepared {
 /// built. The switch itself happens as late as possible, so a failure while
 /// creating the sandbox still reaches the caller's terminal.
 struct Output {
-    null: Option<File>,
+    null: File,
     daemon: Option<File>,
 }
 
 impl Output {
-    fn open(state_dir: &Path) -> Output {
+    fn open(state_dir: &Path) -> Result<Output> {
         let null = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open("/dev/null")
-            .ok();
+            .context("opening /dev/null")?;
         let daemon = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(state_dir.join("daemon.log"))
             .ok();
-        Output { null, daemon }
+        Ok(Output { null, daemon })
     }
 
-    /// Leave the caller's terminal: stdin from /dev/null, stdout and stderr to
-    /// the daemon log from now on.
-    fn detach(&self) {
-        if let Some(null) = &self.null {
-            unsafe {
-                libc::dup2(null.as_raw_fd(), 0);
-            }
-        }
-        if let Some(daemon) = &self.daemon {
-            unsafe {
-                libc::dup2(daemon.as_raw_fd(), 1);
-                libc::dup2(daemon.as_raw_fd(), 2);
-            }
-        }
+    /// Release the caller's streams even if the log could not be opened.
+    /// Consuming self closes the originals after the last duplication.
+    fn detach(self) -> Result<()> {
+        let output = self.daemon.as_ref().unwrap_or(&self.null);
+        nix::unistd::dup2_stdin(&self.null).context("redirecting daemon stdin")?;
+        nix::unistd::dup2_stdout(output).context("redirecting daemon stdout")?;
+        nix::unistd::dup2_stderr(output).context("redirecting daemon stderr")?;
+        Ok(())
     }
 }
 

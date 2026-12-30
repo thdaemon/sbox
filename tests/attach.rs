@@ -37,6 +37,7 @@ fn sbox_query(base: &std::path::Path, args: &[&str]) -> Command {
     cmd.env("HOME", base).args(args);
     cmd
 }
+
 fn scratch(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!("sbox-it-{}-{}", std::process::id(), tag));
     let _ = std::fs::remove_dir_all(&base);
@@ -92,6 +93,42 @@ fn setup_permissions_are_independent_of_session_umasks() {
     assert_eq!(mode(sandbox.join("first")), 0o666);
     assert_eq!(mode(sandbox.join("second")), 0o640);
     assert_eq!(mode(sandbox), 0o700);
+    std::fs::remove_dir_all(base).expect("clean up");
+}
+
+#[test]
+fn daemon_releases_inherited_descriptors_even_without_a_log() {
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let base = scratch("descriptors");
+    // A directory in place of the log forces the /dev/null fallback.
+    std::fs::create_dir_all(base.join("state/sbox/work/daemon.log")).expect("mkdir");
+
+    // Give the caller extra writers on both sides of the readiness pipe.
+    // Its command must still be able to write through both of them.
+    let mut child = sbox_from_shell(&base, "umask 777; exec 3>&1 9>&1 2>&1")
+        .args(["run", "--keep", "work", "--", "sh", "-c"])
+        .arg("printf a >&3; printf b >&9")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start");
+    let status = child.wait().expect("wait");
+    let mut pipe = child.stdout.take().expect("stdout pipe");
+    // A leaked writer must fail the test without blocking it forever.
+    fcntl(&pipe, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).expect("nonblocking pipe");
+    let mut output = Vec::new();
+    let eof = pipe.read_to_end(&mut output);
+    let stopped = sbox_from_shell(&base, "")
+        .args(["stop", "work"])
+        .status()
+        .expect("stop");
+
+    assert!(status.success() && stopped.success(), "output: {output:?}");
+    eof.expect("a background process kept the caller's pipe open");
+    assert_eq!(output, b"ab");
     std::fs::remove_dir_all(base).expect("clean up");
 }
 

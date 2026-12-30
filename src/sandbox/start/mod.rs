@@ -42,11 +42,6 @@ impl<'a> Launcher<'a> {
         match unsafe { fork() }? {
             ForkResult::Child => {
                 drop(watch);
-
-                unsafe {
-                    libc::setsid();
-                }
-
                 Setup::new(self.config.clone()).run(readiness);
             }
             ForkResult::Parent { child } => {
