@@ -44,6 +44,57 @@ fn scratch(tag: &str) -> PathBuf {
     base
 }
 
+/// Set up the caller's umask and descriptors outside the parallel test runner.
+fn sbox_from_shell(base: &std::path::Path, setup: &str) -> Command {
+    let mut cmd = Command::new("sh");
+    cmd.env("HOME", base)
+        .env_remove("XDG_CONFIG_HOME")
+        .env("XDG_STATE_HOME", base.join("state"))
+        .env("XDG_RUNTIME_DIR", base.join("run"))
+        .args(["-c", &format!("{setup}\nexec \"$@\""), "sh", bin()]);
+    cmd
+}
+
+#[test]
+fn setup_permissions_are_independent_of_session_umasks() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let base = scratch("umask");
+    let sandbox = base.join("Sandbox/work");
+    let share = base.join("shared");
+    std::fs::create_dir(&share).expect("share");
+
+    let first = sbox_from_shell(&base, "umask 000")
+        .args(["run", "--keep", "--no-home-skeleton", "--ro-share"])
+        .arg(&share)
+        .args(["work", "--", "sh", "-c"])
+        .arg(r#": > "$HOME/first"; stat -c %a / /var /run /tmp /var/tmp"#)
+        .output()
+        .expect("run");
+    let second = sbox_from_shell(&base, "umask 027")
+        .args(["attach", "work", "--", "sh", "-c", r#": > "$HOME/second""#])
+        .status()
+        .expect("attach");
+    let stopped = sbox_from_shell(&base, "")
+        .args(["stop", "work"])
+        .status()
+        .expect("stop");
+
+    assert!(first.status.success(), "run failed: {first:?}");
+    assert!(second.success() && stopped.success());
+    assert_eq!(first.stdout, b"755\n755\n755\n1777\n1777\n");
+    let mode = |path: PathBuf| path.metadata().expect("metadata").permissions().mode() & 0o777;
+    assert_eq!(mode(base.join("state/sbox/work")), 0o700);
+    assert_eq!(mode(base.join("state/sbox/work/daemon.log")), 0o600);
+    assert_eq!(mode(base.join("run/sbox/work/lock")), 0o600);
+    // The mount point created in the sandbox home outlives the bind.
+    assert_eq!(mode(sandbox.join("shared")), 0o700);
+    assert_eq!(mode(sandbox.join("first")), 0o666);
+    assert_eq!(mode(sandbox.join("second")), 0o640);
+    assert_eq!(mode(sandbox), 0o700);
+    std::fs::remove_dir_all(base).expect("clean up");
+}
+
 #[test]
 fn attach_roundtrip() {
     let base = scratch("roundtrip");

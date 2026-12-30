@@ -12,6 +12,7 @@ use crate::config::{BindMode, Config, PkiMode, XdgDirs};
 use crate::sandbox::dbus_proxy::DbusProxySockets;
 use crate::sandbox::environment::{HostEnv, SandboxEnv};
 use anyhow::Result;
+use nix::sys::stat::{Mode, umask};
 use std::path::Path;
 
 /// Builds the mount tree of one sandbox, section by section.
@@ -35,6 +36,10 @@ impl<'a> Builder<'a> {
         dbus_proxies: &'a DbusProxySockets,
         env: &mut SandboxEnv,
     ) -> Result<()> {
+        // Give the private system tree its usual 0755 directories. Restore
+        // the private mask before creating mount points on writable binds.
+        let previous = umask(Mode::S_IWGRP | Mode::S_IWOTH);
+
         let builder = Builder {
             config,
             dbus_proxies,
@@ -45,6 +50,8 @@ impl<'a> Builder<'a> {
 
         builder.private_root()?;
         builder.base_system()?;
+
+        umask(previous);
 
         builder.home(env)?;
 

@@ -13,6 +13,7 @@ use crate::sandbox::environment::{HostEnv, SandboxEnv};
 use crate::sandbox::mount::Builder;
 use anyhow::{Context, Result};
 use nix::sched::{CloneFlags, unshare};
+use nix::sys::stat::{Mode, umask};
 use nix::unistd::{ForkResult, Pid, fork, sethostname};
 use std::fs::File;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
@@ -73,10 +74,17 @@ impl Setup {
     /// splits: the name, the control socket, the proxies, the namespaces, and
     /// the pipe the child reports its host pid on.
     fn prepare(&self) -> Result<Prepared, Fault> {
+        umask(Mode::S_IRWXG | Mode::S_IRWXO);
+
         // The daemon log is a host path, so it is opened before the mount tree.
         // The switch to it waits until the sandbox is up (see the child below),
         // so everything that fails during setup prints on the caller's terminal.
-        let output = Output::open(&self.config.paths().state_dir());
+        let paths = self.config.paths();
+
+        let state_dir = paths.state_dir();
+        std::fs::create_dir_all(&state_dir)
+            .with_context(|| format!("mkdir {}", state_dir.display()))?;
+        let output = Output::open(&state_dir);
 
         let host = HostEnv::snapshot();
 
@@ -89,7 +97,6 @@ impl Setup {
             .make()
             .with_context(|| format!("preparing sandbox home {}", sandbox_dir.display()))?;
 
-        let paths = self.config.paths();
         let dbus = &self.config.sandbox.dbus;
 
         let (dbus_session, dbus_system) = if dbus.raw {

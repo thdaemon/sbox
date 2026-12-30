@@ -37,8 +37,6 @@ impl<'a> Launcher<'a> {
         // Always let a daemon arbitrate through the lock file: if one is
         // already running it reports "busy" immediately and the caller
         // attaches instead.
-        std::fs::create_dir_all(self.config.paths().state_dir())?;
-
         let (readiness, watch) = channel()?;
 
         match unsafe { fork() }? {
